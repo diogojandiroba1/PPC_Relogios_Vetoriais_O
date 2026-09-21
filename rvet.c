@@ -52,7 +52,8 @@ void Send(int dest, Clock *clock) {
     int pid;
     MPI_Comm_rank(MPI_COMM_WORLD, &pid);
     // TODO: incrementar clock local e enviar clock->p via MPI_Send
-    
+    clock->p[pid]++;
+    MPI_Send(clock->p, 3, MPI_INT, dest, 0, MPI_COMM_WORLD);
     // No final, imprime relógio atualizado:
     PrintClock("Envio de mensagem", clock);
 }
@@ -67,9 +68,17 @@ void Send(int dest, Clock *clock) {
  */
 void Receive(int src, Clock *clock) {
     int pid;
+    int recebido[3];
+
     MPI_Comm_rank(MPI_COMM_WORLD, &pid);
-    // TODO: receber vetor e atualizar clock local
-    
+    MPI_Recv(recebido, 3, MPI_INT, src, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    clock->p[pid]++;
+
+    for (int i = 0; i < 3; i++) {
+        if (recebido[i] > clock->p[i]) {
+            clock->p[i] = recebido[i];
+        }
+    }
     // No final, imprime relógio atualizado
     PrintClock("Recebimento de mensagem", clock);
 }
@@ -84,19 +93,31 @@ void process0() {
     PrintClock("Estado inicial", &clock);
 
     Event(&clock);
-    // TODO: Send/Receive conforme diagrama
+    Send(1, &clock);
+    Receive(1, &clock);
+    Send(2, &clock);
+    Receive(2, &clock);
+    Send(1, &clock);
+    Event(&clock);
 }
 
 void process1() {
     Clock clock = {{0,0,0}};
     PrintClock("Estado inicial", &clock);
-    // TODO
+
+    Send(0, &clock);
+    Receive(0, &clock);
+    Receive(0, &clock);
 }
 
 void process2() {
     Clock clock = {{0,0,0}};
     PrintClock("Estado inicial", &clock);
-    // TODO
+
+    Event(&clock);
+    Send(0, &clock);
+    Receive(0, &clock);
+
 }
 
 int main(void) {
