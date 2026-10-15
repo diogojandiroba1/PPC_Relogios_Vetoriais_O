@@ -17,7 +17,7 @@
 
 
 
-// Controla o tempo de sleep. Se Consumidor > Produtor, maior chance de esvaziar. Se  Produtor > Consumidor , maior chance de encher.
+// Controla o tempo de sleep. Se Consumidor < Produtor, maior chance de esvaziar. Se  Produtor < Consumidor , maior chance de encher.
 #define TEMPO_PRODUTOR 1
 #define TEMPO_CONSUMIDOR 2
 
@@ -142,7 +142,7 @@ void *startThreadConsumer(void* args) {
    while (1){ 
       RelogioVetorial relogio = getRelogio();
       exibeRelogio(&relogio, id);
-      sleep(TEMPO_PRODUTOR);
+      sleep(TEMPO_CONSUMIDOR);
    }
    return NULL;
 } 
@@ -155,7 +155,7 @@ void *startThreadProducter(void* args){
          .z = rand() % 9
       };
       submitRelogio(relogio);
-      sleep(TEMPO_CONSUMIDOR);
+      sleep(TEMPO_PRODUTOR);
    }
    return NULL;
 }
