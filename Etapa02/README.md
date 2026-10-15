@@ -38,6 +38,6 @@ Os produtores geram relógios na metade do tempo que os consumidores levam para 
 Os consumidores consomem relógios na metade do tempo que os produtores levam para produzi-los. 
 ```c
 #define TEMPO_PRODUTOR 2    // Produz 1 relógio a cada 2 segundo
-#define TEMPO_CONSUMIDOR12  // Consome 1 relógio a cada 1 segundos
+#define TEMPO_CONSUMIDOR 1  // Consome 1 relógio a cada 1 segundos
 ```
 
