@@ -12,7 +12,7 @@ O programa simula três processos MPI (P0, P1 e P2). Cada um mantém um relógio
 
 ## Sequência da etapa 1
 
-![Sequência de eventos e mensagens entre P0, P1 e P2](diagrama-etapa-1.png)
+![Sequência de eventos e mensagens entre P0, P1 e P2](../diagrama-etapa-1.png)
 
 O código segue os eventos da figura, na ordem de cada processo:
 
