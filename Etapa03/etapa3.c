@@ -1,210 +1,210 @@
-/* File:
+/* Arquivo:
  *    etapa3.c
  *
- * Purpose:
+ * Objetivo:
  *    Integração dos Relógios Vetoriais (MPI) com o modelo Produtor/Consumidor (Pthreads)
  *
- * Compile:  mpicc -Wall -o etapa3 etapa3.c -lpthread
- * Usage:    mpiexec -n 3 ./etapa3
+ * Compilar:  mpicc -Wall -o etapa3 etapa3.c -lpthread
+ * Executar:  mpiexec -n 3 ./etapa3
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <mpi.h>
 
-#define NUM_PROCESSES 3
-#define BUFFER_SIZE   5      // Capacidade de cada fila
-#define STOP          (-1)   // Destino especial que encerra a thread emissora
+#define NUM_PROCESSOS  3
+#define TAMANHO_BUFFER 5      // Capacidade de cada fila
+#define ENCERRAR       (-1)   // Destino especial que encerra a thread emissora
 
 // Relógio vetorial de 3 posições
-typedef struct Clock {
-    int p[NUM_PROCESSES];
-} Clock;
+typedef struct RelogioVetorial {
+    int p[NUM_PROCESSOS];
+} RelogioVetorial;
 
 // Item das filas: relógio + processo (destino no envio, origem na recepção)
-typedef struct Message {
-    Clock clock;
-    int   process;
-} Message;
+typedef struct Mensagem {
+    RelogioVetorial relogio;
+    int processo;
+} Mensagem;
 
 // Fila circular com mutex e condições próprias
-typedef struct Queue {
-    Message         items[BUFFER_SIZE];
-    int             head;
-    int             count;
+typedef struct Fila {
+    Mensagem        itens[TAMANHO_BUFFER];
+    int             inicio;
+    int             quantidade;
     pthread_mutex_t mutex;
-    pthread_cond_t  full;
-    pthread_cond_t  empty;
-} Queue;
+    pthread_cond_t  cheia;
+    pthread_cond_t  vazia;
+} Fila;
 
 // Estado compartilhado entre as 3 threads do processo
-static int   pid;
-static Clock localClock = {{0, 0, 0}};   // Só a thread central altera
-static Queue receiveQueue;
-static Queue sendQueue;
-static int   expectedReceives;           // Mensagens que a receptora deve aguardar
+static int idProcesso;
+static RelogioVetorial relogioLocal = {{0, 0, 0}};  // Só a thread central altera
+static Fila filaRecepcao;
+static Fila filaEnvio;
+static int recebimentosEsperados;  // Mensagens que a receptora deve aguardar
 
 /*--------------------------------------------------------------------*/
 // Fila produtor/consumidor
 
-void InitQueue(Queue *queue) {
-    queue->head = 0;
-    queue->count = 0;
-    pthread_mutex_init(&queue->mutex, NULL);
-    pthread_cond_init(&queue->full, NULL);
-    pthread_cond_init(&queue->empty, NULL);
+void inicializarFila(Fila *fila) {
+    fila->inicio = 0;
+    fila->quantidade = 0;
+    pthread_mutex_init(&fila->mutex, NULL);
+    pthread_cond_init(&fila->cheia, NULL);
+    pthread_cond_init(&fila->vazia, NULL);
 }
 
-void DestroyQueue(Queue *queue) {
-    pthread_mutex_destroy(&queue->mutex);
-    pthread_cond_destroy(&queue->full);
-    pthread_cond_destroy(&queue->empty);
+void destruirFila(Fila *fila) {
+    pthread_mutex_destroy(&fila->mutex);
+    pthread_cond_destroy(&fila->cheia);
+    pthread_cond_destroy(&fila->vazia);
 }
 
 // Produtor: insere no final da fila (espera se estiver cheia)
-void Enqueue(Queue *queue, Message msg) {
-    pthread_mutex_lock(&queue->mutex);
+void enfileirar(Fila *fila, Mensagem mensagem) {
+    pthread_mutex_lock(&fila->mutex);
 
-    while (queue->count == BUFFER_SIZE) {
-        pthread_cond_wait(&queue->full, &queue->mutex);
+    while (fila->quantidade == TAMANHO_BUFFER) {
+        pthread_cond_wait(&fila->cheia, &fila->mutex);
     }
 
-    int tail = (queue->head + queue->count) % BUFFER_SIZE;
-    queue->items[tail] = msg;
-    queue->count++;
+    int fim = (fila->inicio + fila->quantidade) % TAMANHO_BUFFER;
+    fila->itens[fim] = mensagem;
+    fila->quantidade++;
 
-    pthread_mutex_unlock(&queue->mutex);
-    pthread_cond_signal(&queue->empty);
+    pthread_mutex_unlock(&fila->mutex);
+    pthread_cond_signal(&fila->vazia);
 }
 
 // Consumidor: retira do início da fila (espera se estiver vazia)
-Message Dequeue(Queue *queue) {
-    pthread_mutex_lock(&queue->mutex);
+Mensagem desenfileirar(Fila *fila) {
+    pthread_mutex_lock(&fila->mutex);
 
-    while (queue->count == 0) {
-        pthread_cond_wait(&queue->empty, &queue->mutex);
+    while (fila->quantidade == 0) {
+        pthread_cond_wait(&fila->vazia, &fila->mutex);
     }
 
-    Message msg = queue->items[queue->head];
-    queue->head = (queue->head + 1) % BUFFER_SIZE;
-    queue->count--;
+    Mensagem mensagem = fila->itens[fila->inicio];
+    fila->inicio = (fila->inicio + 1) % TAMANHO_BUFFER;
+    fila->quantidade--;
 
-    pthread_mutex_unlock(&queue->mutex);
-    pthread_cond_signal(&queue->full);
-    return msg;
+    pthread_mutex_unlock(&fila->mutex);
+    pthread_cond_signal(&fila->cheia);
+    return mensagem;
 }
 
 /*--------------------------------------------------------------------*/
 // Operações do relógio vetorial (executadas pela thread central)
 
-void PrintClock(const char *action, Clock *clock) {
-    printf("[Atualizado por P%d] %s -> Clock = (%d,%d,%d)\n",
-           pid, action, clock->p[0], clock->p[1], clock->p[2]);
+void imprimirRelogio(const char *acao, RelogioVetorial *relogio) {
+    printf("[Atualizado por P%d] %s -> Relógio = (%d,%d,%d)\n",
+           idProcesso, acao, relogio->p[0], relogio->p[1], relogio->p[2]);
     fflush(stdout);
 }
 
 // Evento interno
-void Event(void) {
-    localClock.p[pid]++;
-    PrintClock("Evento interno", &localClock);
+void evento(void) {
+    relogioLocal.p[idProcesso]++;
+    imprimirRelogio("Evento interno", &relogioLocal);
 }
 
 // Envio: incrementa e coloca o relógio na fila de envio
-void Send(int dest) {
-    char action[64];
-    Message msg;
+void enviar(int destino) {
+    char acao[64];
+    Mensagem mensagem;
 
-    localClock.p[pid]++;
-    msg.clock = localClock;
-    msg.process = dest;
-    Enqueue(&sendQueue, msg);
+    relogioLocal.p[idProcesso]++;
+    mensagem.relogio = relogioLocal;
+    mensagem.processo = destino;
+    enfileirar(&filaEnvio, mensagem);
 
-    snprintf(action, sizeof(action), "Envio de mensagem para P%d", dest);
-    PrintClock(action, &localClock);
+    snprintf(acao, sizeof(acao), "Envio de mensagem para P%d", destino);
+    imprimirRelogio(acao, &relogioLocal);
 }
 
 // Recebimento: pega qualquer relógio da fila de recepção, incrementa e faz o máximo
-void Receive(void) {
-    char action[64];
-    Message msg = Dequeue(&receiveQueue);
+void receber(void) {
+    char acao[64];
+    Mensagem mensagem = desenfileirar(&filaRecepcao);
 
-    localClock.p[pid]++;
-    for (int i = 0; i < NUM_PROCESSES; i++) {
-        if (msg.clock.p[i] > localClock.p[i]) {
-            localClock.p[i] = msg.clock.p[i];
+    relogioLocal.p[idProcesso]++;
+    for (int i = 0; i < NUM_PROCESSOS; i++) {
+        if (mensagem.relogio.p[i] > relogioLocal.p[i]) {
+            relogioLocal.p[i] = mensagem.relogio.p[i];
         }
     }
 
-    snprintf(action, sizeof(action), "Recebimento de mensagem de P%d", msg.process);
-    PrintClock(action, &localClock);
+    snprintf(acao, sizeof(acao), "Recebimento de mensagem de P%d", mensagem.processo);
+    imprimirRelogio(acao, &relogioLocal);
 }
 
 /*--------------------------------------------------------------------*/
 // Fluxo de cada processo (diagrama da etapa)
 
-void process0(void) {
-    Event();      // a
-    Send(1);      // b
-    Receive();    // c
-    Send(2);      // d
-    Receive();    // e
-    Send(1);      // f
-    Event();      // g
+void processo0(void) {
+    evento();      // a
+    enviar(1);      // b
+    receber();    // c
+    enviar(2);      // d
+    receber();    // e
+    enviar(1);      // f
+    evento();      // g
 }
 
-void process1(void) {
-    Send(0);      // h
-    Receive();    // i
-    Receive();    // j
+void processo1(void) {
+    enviar(0);      // h
+    receber();    // i
+    receber();    // j
 }
 
-void process2(void) {
-    Event();      // k
-    Send(0);      // l
-    Receive();    // m
+void processo2(void) {
+    evento();      // k
+    enviar(0);      // l
+    receber();    // m
 }
 
 /*--------------------------------------------------------------------*/
 // Threads
 
 // Thread central: executa o fluxo e avisa a emissora para encerrar
-void *CentralThread(void *args) {
-    (void) args;
-    PrintClock("Estado inicial", &localClock);
+void *threadCentral(void *argumentos) {
+    (void) argumentos;
+    imprimirRelogio("Estado inicial", &relogioLocal);
 
-    if (pid == 0)      process0();
-    else if (pid == 1) process1();
-    else if (pid == 2) process2();
+    if (idProcesso == 0)      processo0();
+    else if (idProcesso == 1) processo1();
+    else if (idProcesso == 2) processo2();
 
-    Message stop = { .clock = {{0, 0, 0}}, .process = STOP };
-    Enqueue(&sendQueue, stop);
+    Mensagem encerramento = { .relogio = {{0, 0, 0}}, .processo = ENCERRAR };
+    enfileirar(&filaEnvio, encerramento);
     return NULL;
 }
 
 // Thread receptora: MPI_Recv de qualquer processo -> fila de recepção
-void *ReceiverThread(void *args) {
-    (void) args;
-    for (int i = 0; i < expectedReceives; i++) {
-        Message msg;
-        MPI_Status status;
+void *threadReceptora(void *argumentos) {
+    (void) argumentos;
+    for (int i = 0; i < recebimentosEsperados; i++) {
+        Mensagem mensagem;
+        MPI_Status estado;
 
-        MPI_Recv(msg.clock.p, NUM_PROCESSES, MPI_INT, MPI_ANY_SOURCE, 0,
-                 MPI_COMM_WORLD, &status);
-        msg.process = status.MPI_SOURCE;
-        Enqueue(&receiveQueue, msg);
+        MPI_Recv(mensagem.relogio.p, NUM_PROCESSOS, MPI_INT, MPI_ANY_SOURCE, 0,
+                 MPI_COMM_WORLD, &estado);
+        mensagem.processo = estado.MPI_SOURCE;
+        enfileirar(&filaRecepcao, mensagem);
     }
     return NULL;
 }
 
-// Thread emissora: fila de envio -> MPI_Send, até receber STOP
-void *SenderThread(void *args) {
-    (void) args;
+// Thread emissora: fila de envio -> MPI_Send, até receber ENCERRAR
+void *threadEmissora(void *argumentos) {
+    (void) argumentos;
     while (1) {
-        Message msg = Dequeue(&sendQueue);
-        if (msg.process == STOP) {
+        Mensagem mensagem = desenfileirar(&filaEnvio);
+        if (mensagem.processo == ENCERRAR) {
             break;
         }
-        MPI_Send(msg.clock.p, NUM_PROCESSES, MPI_INT, msg.process, 0,
+        MPI_Send(mensagem.relogio.p, NUM_PROCESSOS, MPI_INT, mensagem.processo, 0,
                  MPI_COMM_WORLD);
     }
     return NULL;
@@ -213,43 +213,43 @@ void *SenderThread(void *args) {
 /*--------------------------------------------------------------------*/
 
 int main(void) {
-    int provided, nprocs;
-    pthread_t receiver, central, sender;
+    int nivelSuportado, numProcessos;
+    pthread_t receptora, central, emissora;
 
     // Receptora e emissora usam MPI ao mesmo tempo
-    MPI_Init_thread(NULL, NULL, MPI_THREAD_MULTIPLE, &provided);
-    if (provided < MPI_THREAD_MULTIPLE) {
+    MPI_Init_thread(NULL, NULL, MPI_THREAD_MULTIPLE, &nivelSuportado);
+    if (nivelSuportado < MPI_THREAD_MULTIPLE) {
         fprintf(stderr, "A implementação MPI não suporta MPI_THREAD_MULTIPLE.\n");
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
 
-    MPI_Comm_rank(MPI_COMM_WORLD, &pid);
-    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    if (nprocs != NUM_PROCESSES) {
-        if (pid == 0) fprintf(stderr, "Execute com exatamente %d processos.\n", NUM_PROCESSES);
+    MPI_Comm_rank(MPI_COMM_WORLD, &idProcesso);
+    MPI_Comm_size(MPI_COMM_WORLD, &numProcessos);
+    if (numProcessos != NUM_PROCESSOS) {
+        if (idProcesso == 0) fprintf(stderr, "Execute com exatamente %d processos.\n", NUM_PROCESSOS);
         MPI_Finalize();
         return 1;
     }
 
-    // Quantidade de RECEIVE() no fluxo de cada processo
-    const int receives[NUM_PROCESSES] = {2, 2, 1};
-    expectedReceives = receives[pid];
+    // Quantidade de receber() no fluxo de cada processo
+    const int recebimentos[NUM_PROCESSOS] = {2, 2, 1};
+    recebimentosEsperados = recebimentos[idProcesso];
 
-    InitQueue(&receiveQueue);
-    InitQueue(&sendQueue);
+    inicializarFila(&filaRecepcao);
+    inicializarFila(&filaEnvio);
 
-    pthread_create(&receiver, NULL, ReceiverThread, NULL);
-    pthread_create(&sender,   NULL, SenderThread,   NULL);
-    pthread_create(&central,  NULL, CentralThread,  NULL);
+    pthread_create(&receptora, NULL, threadReceptora, NULL);
+    pthread_create(&emissora,   NULL, threadEmissora,   NULL);
+    pthread_create(&central,  NULL, threadCentral,  NULL);
 
     pthread_join(central,  NULL);
-    pthread_join(sender,   NULL);
-    pthread_join(receiver, NULL);
+    pthread_join(emissora,   NULL);
+    pthread_join(receptora, NULL);
 
-    PrintClock("Estado final", &localClock);
+    imprimirRelogio("Estado final", &relogioLocal);
 
-    DestroyQueue(&receiveQueue);
-    DestroyQueue(&sendQueue);
+    destruirFila(&filaRecepcao);
+    destruirFila(&filaEnvio);
 
     MPI_Finalize();
     return 0;

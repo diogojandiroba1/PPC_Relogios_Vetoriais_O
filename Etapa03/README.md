@@ -17,15 +17,13 @@ Integra a **Etapa 1** (relógios vetoriais com MPI) com a **Etapa 2** (produtor/
 | Thread | O que faz | Papel nas filas |
 | --- | --- | --- |
 | **Receptora** | Recebe relógios de qualquer processo (`MPI_ANY_SOURCE`) | Produtora da fila de recepção |
-| **Central** | Executa o fluxo `EVENT` / `SEND` / `RECEIVE` e atualiza o relógio local | Consumidora da fila de recepção e produtora da fila de envio |
+| **Central** | Executa o fluxo `evento()` / `enviar()` / `receber()` e atualiza o relógio local | Consumidora da fila de recepção e produtora da fila de envio |
 | **Emissora** | Envia os relógios ao destinatário via `MPI_Send` | Consumidora da fila de envio |
 
-- `Send(dest)` incrementa o relógio e **coloca o relógio na fila de envio**, sem chamar `MPI_Send`.
-- `Receive()` **retira qualquer relógio da fila de recepção**, incrementa o relógio e faz o máximo elemento a elemento.
+- `enviar(destino)` incrementa o relógio e **coloca o relógio na fila de envio**, sem chamar `MPI_Send`.
+- `receber()` **retira qualquer relógio da fila de recepção**, incrementa o relógio e faz o máximo elemento a elemento.
 - Cada fila tem seu próprio **mutex** e suas próprias **variáveis de condição** `cheia` e `vazia`, como na Etapa 2.
 - O programa usa `MPI_Init_thread` com `MPI_THREAD_MULTIPLE`, porque a receptora e a emissora usam MPI ao mesmo tempo.
-
-> **Padronização:** os nomes no código (funções, variáveis, structs e constantes) estão em inglês, seguindo o padrão da Etapa 1. Exemplos: `Enqueue`, `Dequeue`, `ReceiverThread`, `CentralThread` e `SenderThread`.
 
 ## Compilação e execução
 
@@ -36,7 +34,7 @@ mpiexec -n 3 ./etapa3
 
 ## Resultados
 
-Como o `RECEIVE()` não é mais fixo, P0 pode receber primeiro de P1 ou de P2. Em 40 execuções de teste apareceram dois cenários:
+Como o `receber()` não é mais fixo, P0 pode receber primeiro de P1 ou de P2. Em 40 execuções de teste apareceram dois cenários:
 
 | Evento | Diagrama | Cenário A (P1 chega primeiro) | Cenário B (P2 chega primeiro) |
 | :---: | :---: | :---: | :---: |
