@@ -14,7 +14,7 @@
  *      fila de recepção: os relógios não são alterados pelo snapshot.
  *
  * Compilar:  mpicc -Wall -o etapa4 etapa4.c -lpthread
- * Executar:  mpiexec -n 3 ./etapa4
+ * Executar:  mpiexec --oversubscribe -n 3 ./etapa4
  */
 
 

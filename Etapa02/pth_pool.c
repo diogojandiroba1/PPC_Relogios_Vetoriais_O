@@ -16,7 +16,6 @@
 #include <time.h>
 
 
-
 // Controla o tempo de sleep. Se Consumidor < Produtor, maior chance de esvaziar. Se  Produtor < Consumidor , maior chance de encher.
 #define TEMPO_PRODUTOR 1
 #define TEMPO_CONSUMIDOR 2
@@ -25,16 +24,19 @@
 #define THREAD_NUM 3   // Tamanho de cada grupo de pool de threads (3 - produtores --- 3 - consumidores)
 #define BUFFER_SIZE 10 // Númermo máximo de relógios vetoriais
 
+
 typedef struct RelogioVetorial{
    int x, y, z;
 }RelogioVetorial;
 
 RelogioVetorial vetorRelogios[BUFFER_SIZE];
+
 // antigo taskcount
 int qtdRelogios = 0;
 
 pthread_mutex_t mutex;
 
+// Condições para a dormir/acordar
 pthread_cond_t vetorCheio;
 pthread_cond_t vetorVazio;
 
@@ -150,9 +152,9 @@ void *startThreadConsumer(void* args) {
 void *startThreadProducter(void* args){
    for (int i = 0; i < 500; i++){
       RelogioVetorial relogio = {
-         .x = rand() % 9,
-         .y = rand() % 9,
-         .z = rand() % 9
+         .x = rand() % 10,
+         .y = rand() % 10,
+         .z = rand() % 10
       };
       submitRelogio(relogio);
       sleep(TEMPO_PRODUTOR);
