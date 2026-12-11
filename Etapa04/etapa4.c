@@ -2,8 +2,7 @@
  *    etapa4.c
  *
  * Objetivo:
- *    Snapshot de Chandy/Lamport sobre a Etapa 3 (Relógios Vetoriais com MPI
- *    + Produtor/Consumidor com Pthreads).
+ *    Snapshot de Chandy/Lamport sobre a Etapa 3 (Relógios Vetoriais com MPI com Produtor/Consumidor com Pthreads).
  *
  *    - O fluxo de cada processo segue o DIAGRAMA DE FLUXO da etapa 4: cada
  *      receber(origem) consome o relógio do remetente indicado no diagrama,
@@ -17,12 +16,16 @@
  * Compilar:  mpicc -Wall -o etapa4 etapa4.c -lpthread
  * Executar:  mpiexec -n 3 ./etapa4
  */
-#include <stdio.h>
+
+
+ #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
 #include <mpi.h>
 
+
+// Constantes ---> Configurações iniciais do problema
 #define NUM_PROCESSOS   3
 #define TAMANHO_BUFFER  5      // Capacidade de cada fila
 #define ENCERRAR        (-1)   // Destino especial que encerra a thread emissora
@@ -32,10 +35,13 @@
 #define MAX_MSGS_CANAL  16     // Máximo de relógios salvos por canal
 #define MAX_ADIADAS     16     // Máximo de relógios adiados pela central
 
+
+
 // Relógio vetorial de 3 posições
 typedef struct RelogioVetorial {
     int p[NUM_PROCESSOS];
 } RelogioVetorial;
+
 
 // Item das filas: relógio + processo (destino no envio, origem na recepção)
 typedef struct Mensagem {
@@ -43,6 +49,7 @@ typedef struct Mensagem {
     int processo;
     int aposMarcador;   // Na recepção: 1 se chegou depois do marcador do seu canal
 } Mensagem;
+
 
 // Fila circular com mutex e condições próprias
 typedef struct Fila {
@@ -54,19 +61,22 @@ typedef struct Fila {
     pthread_cond_t  vazia;
 } Fila;
 
-// Canal de entrada (origem -> idProcesso) durante o snapshot
+
+// Canal (origem -> idProcesso) durante o snapshot
 typedef struct Canal {
     RelogioVetorial mensagens[MAX_MSGS_CANAL];  // Relógios salvos no canal
     int quantidade;
     int marcadorRecebido;                       // Só a thread receptora altera
 } Canal;
 
-// Estado compartilhado entre as 3 threads do processo
+
+// Variaveis de Estado compartilhado entre as 3 threads do processo
 static int idProcesso;
 static RelogioVetorial relogioLocal = {{0, 0, 0}};  // Só a thread central altera
 static Fila filaRecepcao;
 static Fila filaEnvio;
 static int recebimentosEsperados;  // Relógios (sem contar marcadores) que a receptora deve aguardar
+
 
 // Estado do snapshot, protegido por mutexEstado
 static pthread_mutex_t mutexEstado     = PTHREAD_MUTEX_INITIALIZER;
@@ -76,6 +86,7 @@ static int qtdProcessados  = 0;           // Relógios já processados pela cent
 static int estadoSalvo     = 0;           // 1 depois que o estado local foi salvo
 static RelogioVetorial relogioSalvo;      // PASSO 2: estado local salvo
 static Canal canais[NUM_PROCESSOS];       // PASSO 4: estado dos canais de entrada
+
 
 // Relógios que a central já retirou da fila de recepção, mas que ainda não
 // são do remetente esperado pelo diagrama (só a thread central usa)
@@ -207,7 +218,7 @@ void snapshot(void) {
 void tratarMarcador(int origem) {
     pthread_mutex_lock(&mutexEstado);
 
-    canais[origem].marcadorRecebido = 1;   // Canal origem -> idProcesso fechado
+    canais[origem].marcadorRecebido = 1;   // Canal origem -> idProcesso fechado  --> fecha canal
 
     if (!estadoSalvo) {
         // PARTICIPANTE - PASSO 1: primeiro marcador (este canal fica vazio)
@@ -285,7 +296,7 @@ Mensagem retirarDaOrigem(int origem) {
         }
     }
 
-    for (;;) {
+    while (1) {
         Mensagem mensagem = desenfileirar(&filaRecepcao);
         if (mensagem.processo == origem) {
             return mensagem;
